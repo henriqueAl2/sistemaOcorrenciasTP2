@@ -12,9 +12,11 @@ from flask import Flask, jsonify, redirect, session, url_for
 from mysql.connector import Error
 
 if __package__:
+    from .acompanhamento import register_acompanhamento
     from .admin_reports import register_admin_reports
     from .database import get_db_connection
 else:
+    from acompanhamento import register_acompanhamento
     from admin_reports import register_admin_reports
     from database import get_db_connection
 
@@ -34,6 +36,7 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
 )
 register_admin_reports(app, register_home=False)
+register_acompanhamento(app)
 
 
 @app.route("/")
