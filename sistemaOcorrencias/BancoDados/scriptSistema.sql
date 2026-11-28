@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS `sistemaOcorrencias`.`Ocorrencia` (
   `Local_codigo` INT NOT NULL,
   `tipoOcorrencia_idtipoOcorrencia` INT NOT NULL,
   PRIMARY KEY (`idOcorrencia`, `tipoOcorrencia_idtipoOcorrencia`),
+  UNIQUE INDEX `idOcorrencia_UNIQUE` (`idOcorrencia` ASC) VISIBLE,
   INDEX `fk_Ocorrencia_Usuario_idx` (`Usuario_CPF` ASC) VISIBLE,
   INDEX `fk_Ocorrencia_Local1_idx` (`Local_codigo` ASC) VISIBLE,
   INDEX `fk_Ocorrencia_tipoOcorrencia1_idx` (`tipoOcorrencia_idtipoOcorrencia` ASC) VISIBLE,
@@ -128,11 +129,18 @@ CREATE TABLE IF NOT EXISTS `sistemaOcorrencias`.`Notificação` (
   `dataHora` DATETIME NULL,
   `lida` ENUM("sim", "nao") NULL,
   `Usuario_CPF` VARCHAR(11) NOT NULL,
+  `Ocorrencia_idOcorrencia` INT NULL,
   PRIMARY KEY (`idNotificação`),
   INDEX `fk_Notificação_Usuario1_idx` (`Usuario_CPF` ASC) VISIBLE,
+  INDEX `fk_Notificacao_Ocorrencia1_idx` (`Ocorrencia_idOcorrencia` ASC) VISIBLE,
   CONSTRAINT `fk_Notificação_Usuario1`
     FOREIGN KEY (`Usuario_CPF`)
     REFERENCES `sistemaOcorrencias`.`Usuario` (`CPF`)
+    ON DELETE NO ACTION
+    ON UPDATE NO ACTION,
+  CONSTRAINT `fk_Notificacao_Ocorrencia1`
+    FOREIGN KEY (`Ocorrencia_idOcorrencia`)
+    REFERENCES `sistemaOcorrencias`.`Ocorrencia` (`idOcorrencia`)
     ON DELETE NO ACTION
     ON UPDATE NO ACTION)
 ENGINE = InnoDB;
@@ -171,11 +179,19 @@ CREATE TABLE IF NOT EXISTS `sistemaOcorrencias`.`Acompanhamento` (
   `idAcompanhamento` INT NOT NULL,
   `dataInicio` DATE NULL,
   `Usuario_CPF` VARCHAR(11) NOT NULL,
+  `Ocorrencia_idOcorrencia` INT NULL,
   PRIMARY KEY (`idAcompanhamento`, `Usuario_CPF`),
   INDEX `fk_Acompanhamento_Usuario1_idx` (`Usuario_CPF` ASC) VISIBLE,
+  INDEX `fk_Acompanhamento_Ocorrencia1_idx` (`Ocorrencia_idOcorrencia` ASC) VISIBLE,
+  UNIQUE INDEX `uq_Acompanhamento_usuario_ocorrencia` (`Usuario_CPF` ASC, `Ocorrencia_idOcorrencia` ASC) VISIBLE,
   CONSTRAINT `fk_Acompanhamento_Usuario1`
     FOREIGN KEY (`Usuario_CPF`)
     REFERENCES `sistemaOcorrencias`.`Usuario` (`CPF`)
+    ON DELETE NO ACTION
+    ON UPDATE NO ACTION,
+  CONSTRAINT `fk_Acompanhamento_Ocorrencia1`
+    FOREIGN KEY (`Ocorrencia_idOcorrencia`)
+    REFERENCES `sistemaOcorrencias`.`Ocorrencia` (`idOcorrencia`)
     ON DELETE NO ACTION
     ON UPDATE NO ACTION)
 ENGINE = InnoDB;
@@ -190,11 +206,18 @@ CREATE TABLE IF NOT EXISTS `sistemaOcorrencias`.`AlertaRegiao` (
   `longitudeCentro` VARCHAR(45) NULL,
   `raioKM` INT NULL,
   `Usuario_CPF` VARCHAR(11) NOT NULL,
+  `tipoOcorrencia_idtipoOcorrencia` INT NULL,
   PRIMARY KEY (`idAlertaRegiao`),
   INDEX `fk_AlertaRegiao_Usuario1_idx` (`Usuario_CPF` ASC) VISIBLE,
+  INDEX `fk_AlertaRegiao_tipoOcorrencia1_idx` (`tipoOcorrencia_idtipoOcorrencia` ASC) VISIBLE,
   CONSTRAINT `fk_AlertaRegiao_Usuario1`
     FOREIGN KEY (`Usuario_CPF`)
     REFERENCES `sistemaOcorrencias`.`Usuario` (`CPF`)
+    ON DELETE NO ACTION
+    ON UPDATE NO ACTION,
+  CONSTRAINT `fk_AlertaRegiao_tipoOcorrencia1`
+    FOREIGN KEY (`tipoOcorrencia_idtipoOcorrencia`)
+    REFERENCES `sistemaOcorrencias`.`tipoOcorrencia` (`idtipoOcorrencia`)
     ON DELETE NO ACTION
     ON UPDATE NO ACTION)
 ENGINE = InnoDB;
