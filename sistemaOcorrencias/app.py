@@ -25,18 +25,30 @@ def obter_conexao():
 
 @app.route("/api/occurrences", methods=["GET"])
 def listar_ocorrencias():
-    """Consulta ocorrências no MySQL e retorna no formato JSON padronizado."""
+    """Consulta todas as colunas de Ocorrencia com latitude e longitude."""
     conexao = None
     cursor = None
     try:
         conexao = obter_conexao()
         cursor = conexao.cursor(dictionary=True)
 
-        # Se suas colunas no MySQL estiverem em português, troque apenas o lado esquerdo do AS:
-        # Ex: titulo AS type, descricao AS description, DATE_FORMAT(data_ocorrencia, '%Y-%m-%d') AS date
-        
-        cursor.execute("SELECT * FROM Ocorrencia")
+        sql = """
+            SELECT
+                Ocorrencia.*,
+                CAST(Local.latitude AS DOUBLE) AS latitude,
+                CAST(Local.longitude AS DOUBLE) AS longitude
+            FROM Ocorrencia
+            LEFT JOIN Local ON Ocorrencia.Local_codigo = Local.codigo
+        """
+        cursor.execute(sql)
         ocorrencias = cursor.fetchall()
+
+        # Garante que campos DATE/DATETIME não quebrem o jsonify
+        for item in ocorrencias:
+            if item.get("data") is not None:
+                item["data"] = str(item["data"])
+            if item.get("hora") is not None:
+                item["hora"] = str(item["hora"])
 
         return jsonify(ocorrencias), 200
 
