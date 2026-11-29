@@ -144,16 +144,31 @@ class LocalRepositorio:
     def __init__(self, gerenciador_conexao: ConexaoMySQL) -> None:
         self._conexao_db = gerenciador_conexao
 
+    @staticmethod
+    def _separar_lat_lng(coordenadas: TextoCurto) -> tuple[str, str]:
+        """Extrai (latitude, longitude) de 'lat lng' ou 'lat, lng'."""
+        partes = [p.strip() for p in str(coordenadas).replace(",", " ").split()]
+        if len(partes) >= 2:
+            return partes[0], partes[1]
+        return partes[0], "0.0"
+
+    @staticmethod
+    def _formatar_coordenadas(latitude: Any, longitude: Any) -> TextoCurto:
+        """Reconstrói o domínio TextoCurto a partir de latitude e longitude."""
+        texto = f"{latitude} {longitude}".replace("-", "").strip()
+        return TextoCurto(texto)
+
     def criar(
         self,
         codigo: int,
         local: Local,
         imagem: bytes | None = None,
     ) -> None:
-        """Insere um novo local no banco de dados."""
+        """Insere um novo local no banco de dados com latitude e longitude distintas."""
         if not isinstance(local, Local):
             raise TypeError("local deve ser uma instância de Local.")
 
+        latitude, longitude = self._separar_lat_lng(local.coordenadas)
         sql = """
             INSERT INTO Local (codigo, endereco, latitude, longitude, imagem)
             VALUES (%s, %s, %s, %s, %s)
@@ -161,8 +176,8 @@ class LocalRepositorio:
         valores = (
             codigo,
             str(local.nome),
-            str(local.coordenadas),
-            str(local.coordenadas),
+            latitude,
+            longitude,
             imagem,
         )
         with self._conexao_db.conectar() as conexao:
@@ -187,7 +202,9 @@ class LocalRepositorio:
 
         return Local(
             nome=TextoCurto(registro["endereco"]),
-            coordenadas=TextoCurto(registro["latitude"]),
+            coordenadas=self._formatar_coordenadas(
+                registro["latitude"], registro["longitude"]
+            ),
         )
 
     def listar_todos(self) -> list[tuple[int, Local]]:
@@ -203,7 +220,9 @@ class LocalRepositorio:
                 int(reg["codigo"]),
                 Local(
                     nome=TextoCurto(reg["endereco"]),
-                    coordenadas=TextoCurto(reg["latitude"]),
+                    coordenadas=self._formatar_coordenadas(
+                        reg["latitude"], reg["longitude"]
+                    ),
                 ),
             )
             for reg in registros
@@ -219,6 +238,7 @@ class LocalRepositorio:
         if not isinstance(local, Local):
             raise TypeError("local deve ser uma instância de Local.")
 
+        latitude, longitude = self._separar_lat_lng(local.coordenadas)
         sql = """
             UPDATE Local
             SET endereco = %s, latitude = %s, longitude = %s, imagem = %s
@@ -226,8 +246,8 @@ class LocalRepositorio:
         """
         valores = (
             str(local.nome),
-            str(local.coordenadas),
-            str(local.coordenadas),
+            latitude,
+            longitude,
             imagem,
             codigo,
         )
@@ -247,7 +267,6 @@ class LocalRepositorio:
                 afetadas = cursor.rowcount
             conexao.commit()
         return afetadas > 0
-
 class TipoOcorrenciaRepositorio:
     """
     Operações CRUD para a tabela `tipoOcorrencia`
@@ -374,7 +393,7 @@ class TipoOcorrenciaRepositorio:
 class OcorrenciaRepositorio:
     """
     Operações CRUD para a tabela `Ocorrencia`
-    (PK composta: `idOcorrencia`, `tipoOcorrencia_idtipoOcorrencia`).
+    (PK composta: `idOcorrencia` AUTO_INCREMENT, `tipoOcorrencia_idtipoOcorrencia`).
     """
 
     def __init__(self, gerenciador_conexao: ConexaoMySQL) -> None:
@@ -403,15 +422,15 @@ class OcorrenciaRepositorio:
     # pylint: disable=too-many-arguments,too-many-positional-arguments
     def criar(
         self,
-        id_ocorrencia: int,
+        id_ocorrencia: int | None,
         ocorrencia: Ocorrencia,
         usuario_cpf: CPF,
         local_codigo: int,
         id_tipo_ocorrencia: int,
         hora: str | None = None,
         status: TextoCurto | None = None,
-    ) -> None:
-        """Insere uma nova ocorrência no banco de dados."""
+    ) -> int:
+        """Insere uma nova ocorrência e retorna o ID gerado."""
         if not isinstance(ocorrencia, Ocorrencia):
             raise TypeError("ocorrencia deve ser uma instância de Ocorrencia.")
         if not isinstance(usuario_cpf, CPF):
@@ -419,35 +438,70 @@ class OcorrenciaRepositorio:
         if status is not None and not isinstance(status, TextoCurto):
             raise TypeError("status deve ser uma instância de TextoCurto.")
 
-        sql = """
-            INSERT INTO Ocorrencia (
-                idOcorrencia,
-                tipo,
-                descricao,
-                data,
+        status_str = str(status) if status is not None else "aberta"
+        data_sql = self._para_data_mysql(ocorrencia.data)
+
+        if id_ocorrencia is None:
+            sql = """
+                INSERT INTO Ocorrencia (
+                    tipo,
+                    descricao,
+                    data,
+                    hora,
+                    status,
+                    Usuario_CPF,
+                    Local_codigo,
+                    tipoOcorrencia_idtipoOcorrencia
+                )
+                VALUES (%s, %s, %s, COALESCE(%s, NOW()), %s, %s, %s, %s)
+            """
+            valores: tuple[Any, ...] = (
+                str(ocorrencia.tipo),
+                str(ocorrencia.descricao),
+                data_sql,
                 hora,
-                status,
-                Usuario_CPF,
-                Local_codigo,
-                tipoOcorrencia_idtipoOcorrencia
+                status_str,
+                str(usuario_cpf),
+                local_codigo,
+                id_tipo_ocorrencia,
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-        """
-        valores = (
-            id_ocorrencia,
-            str(ocorrencia.tipo),
-            str(ocorrencia.descricao),
-            self._para_data_mysql(ocorrencia.data),
-            hora,
-            str(status) if status is not None else "aberta",
-            str(usuario_cpf),
-            local_codigo,
-            id_tipo_ocorrencia,
-        )
+        else:
+            sql = """
+                INSERT INTO Ocorrencia (
+                    idOcorrencia,
+                    tipo,
+                    descricao,
+                    data,
+                    hora,
+                    status,
+                    Usuario_CPF,
+                    Local_codigo,
+                    tipoOcorrencia_idtipoOcorrencia
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """
+            valores = (
+                id_ocorrencia,
+                str(ocorrencia.tipo),
+                str(ocorrencia.descricao),
+                data_sql,
+                hora,
+                status_str,
+                str(usuario_cpf),
+                local_codigo,
+                id_tipo_ocorrencia,
+            )
+
         with self._conexao_db.conectar() as conexao:
             with conexao.cursor() as cursor:
                 cursor.execute(sql, valores)
+                novo_id = (
+                    id_ocorrencia
+                    if id_ocorrencia is not None
+                    else int(cursor.lastrowid or 0)
+                )
             conexao.commit()
+        return novo_id
 
     def buscar_por_id(
         self, id_ocorrencia: int, id_tipo_ocorrencia: int
@@ -1170,54 +1224,84 @@ class AcompanhamentoRepositorio:
 class AlertaRegiaoRepositorio:
     """
     Operações CRUD para a tabela `AlertaRegiao`
-    (PK: `idAlertaRegiao`, FK: `Usuario_CPF`).
+    (PK: `idAlertaRegiao` AUTO_INCREMENT, FK: `Usuario_CPF`).
     """
 
     def __init__(self, gerenciador_conexao: ConexaoMySQL) -> None:
         self._conexao_db = gerenciador_conexao
 
     @staticmethod
-    def _separar_coordenadas(regiao: TextoCurto) -> tuple[str, str]:
-        """Extrai latitude e longitude a partir do texto da região."""
-        partes = [p.strip() for p in str(regiao).split(",")]
+    def _separar_coordenadas(regiao: TextoCurto) -> tuple[float, float]:
+        """Extrai latitude e longitude numéricas a partir do texto da região."""
+        partes = [p.strip() for p in str(regiao).replace(",", " ").split()]
         if len(partes) >= 2:
-            return partes[0], partes[1]
-        return partes[0], partes[0]
+            return float(partes[0]), float(partes[1])
+        return float(partes[0]), 0.0
+
+    @staticmethod
+    def _formatar_coordenadas(latitude: Any, longitude: Any) -> TextoCurto:
+        """Reconstrói TextoCurto válido a partir de Decimal/float do MySQL."""
+        texto = f"{latitude} {longitude}".replace("-", "").strip()
+        return TextoCurto(texto)
 
     def criar(
         self,
-        id_alerta_regiao: int,
+        id_alerta_regiao: int | None,
         alerta_regiao: AlertaRegiao,
         raio_km: int,
-    ) -> None:
-        """Insere um novo alerta por região no banco de dados."""
+    ) -> int:
+        """Insere um novo alerta por região e retorna o ID gerado."""
         if not isinstance(alerta_regiao, AlertaRegiao):
             raise TypeError(
                 "alerta_regiao deve ser uma instância de AlertaRegiao."
             )
 
         latitude, longitude = self._separar_coordenadas(alerta_regiao.regiao)
-        sql = """
-            INSERT INTO AlertaRegiao (
-                idAlertaRegiao,
-                latitudeCentro,
-                longitudeCentro,
-                raioKM,
-                Usuario_CPF
+        if id_alerta_regiao is None:
+            sql = """
+                INSERT INTO AlertaRegiao (
+                    latitudeCentro,
+                    longitudeCentro,
+                    raioKM,
+                    Usuario_CPF
+                )
+                VALUES (%s, %s, %s, %s)
+            """
+            valores: tuple[Any, ...] = (
+                latitude,
+                longitude,
+                raio_km,
+                str(alerta_regiao.usuario),
             )
-            VALUES (%s, %s, %s, %s, %s)
-        """
-        valores = (
-            id_alerta_regiao,
-            latitude,
-            longitude,
-            raio_km,
-            str(alerta_regiao.usuario),
-        )
+        else:
+            sql = """
+                INSERT INTO AlertaRegiao (
+                    idAlertaRegiao,
+                    latitudeCentro,
+                    longitudeCentro,
+                    raioKM,
+                    Usuario_CPF
+                )
+                VALUES (%s, %s, %s, %s, %s)
+            """
+            valores = (
+                id_alerta_regiao,
+                latitude,
+                longitude,
+                raio_km,
+                str(alerta_regiao.usuario),
+            )
+
         with self._conexao_db.conectar() as conexao:
             with conexao.cursor() as cursor:
                 cursor.execute(sql, valores)
+                novo_id = (
+                    id_alerta_regiao
+                    if id_alerta_regiao is not None
+                    else int(cursor.lastrowid or 0)
+                )
             conexao.commit()
+        return novo_id
 
     def buscar_por_id(
         self, id_alerta_regiao: int
@@ -1241,12 +1325,11 @@ class AlertaRegiaoRepositorio:
         if registro is None:
             return None
 
-        coordenadas = (
-            f"{registro['latitudeCentro']}, {registro['longitudeCentro']}"
-        )
         return AlertaRegiao(
             usuario=CPF(registro["Usuario_CPF"]),
-            regiao=TextoCurto(coordenadas),
+            regiao=self._formatar_coordenadas(
+                registro["latitudeCentro"], registro["longitudeCentro"]
+            ),
             tipo_ocorrencia=TextoCurto("Ocorrencia na regiao"),
             tipo_notificacao=TipoNotificacao("sim"),
         )
@@ -1275,13 +1358,14 @@ class AlertaRegiaoRepositorio:
 
         resultado: list[tuple[int, AlertaRegiao, int]] = []
         for reg in registros:
-            coordenadas = f"{reg['latitudeCentro']}, {reg['longitudeCentro']}"
             resultado.append(
                 (
                     int(reg["idAlertaRegiao"]),
                     AlertaRegiao(
                         usuario=CPF(reg["Usuario_CPF"]),
-                        regiao=TextoCurto(coordenadas),
+                        regiao=self._formatar_coordenadas(
+                            reg["latitudeCentro"], reg["longitudeCentro"]
+                        ),
                         tipo_ocorrencia=TextoCurto("Ocorrencia na regiao"),
                         tipo_notificacao=TipoNotificacao("sim"),
                     ),
