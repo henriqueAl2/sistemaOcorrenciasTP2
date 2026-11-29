@@ -160,31 +160,50 @@ class LocalRepositorio:
 
     def criar(
         self,
-        codigo: int,
+        codigo: int | None,
         local: Local,
         imagem: bytes | None = None,
-    ) -> None:
-        """Insere um novo local no banco de dados com latitude e longitude distintas."""
+    ) -> int:
+        """Insere um novo local no banco e retorna o codigo gerado ou informado."""
         if not isinstance(local, Local):
             raise TypeError("local deve ser uma instância de Local.")
 
         latitude, longitude = self._separar_lat_lng(local.coordenadas)
-        sql = """
-            INSERT INTO Local (codigo, endereco, latitude, longitude, imagem)
-            VALUES (%s, %s, %s, %s, %s)
-        """
-        valores = (
-            codigo,
-            str(local.nome),
-            latitude,
-            longitude,
-            imagem,
-        )
+
+        if codigo is None:
+            sql = """
+                INSERT INTO Local (endereco, latitude, longitude, imagem)
+                VALUES (%s, %s, %s, %s)
+            """
+            valores: tuple[Any, ...] = (
+                str(local.nome),
+                latitude,
+                longitude,
+                imagem,
+            )
+        else:
+            sql = """
+                INSERT INTO Local (codigo, endereco, latitude, longitude, imagem)
+                VALUES (%s, %s, %s, %s, %s)
+            """
+            valores = (
+                codigo,
+                str(local.nome),
+                latitude,
+                longitude,
+                imagem,
+            )
+
         with self._conexao_db.conectar() as conexao:
             with conexao.cursor() as cursor:
                 cursor.execute(sql, valores)
+                codigo_gerado = (
+                    codigo if codigo is not None else int(cursor.lastrowid or 0)
+                )
             conexao.commit()
 
+        return codigo_gerado
+    
     def buscar_por_codigo(self, codigo: int) -> Local | None:
         """Busca um local pelo código e retorna a entidade reconstruída."""
         sql = """
