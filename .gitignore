@@ -1,11 +1,7 @@
-# Ambientes virtuais Python
+.env
 .venv/
-
-# Arquivos temporários Python
 __pycache__/
-*.pyc
-
-# Cache de testes
+*.py[cod]
 .pytest_cache/
 .coverage
 htmlcov/
