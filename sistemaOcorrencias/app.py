@@ -4,6 +4,8 @@ from decimal import Decimal
 import math
 import os
 from typing import Any
+from database import get_db_cursor
+from estatisticas.rotas import criar_blueprint
 
 from flask import Flask, jsonify, request
 from mysql.connector import Error
@@ -40,6 +42,7 @@ from persistencia import (
 )
 
 app = Flask(__name__)
+app.register_blueprint(criar_blueprint(get_db_cursor))
 
 DB_CONFIG: dict[str, Any] = {
     "host": os.environ.get("DB_HOST", "localhost"),
