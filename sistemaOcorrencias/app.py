@@ -1,14 +1,29 @@
 """API REST do Sistema de Registro e Acompanhamento de Ocorrências."""
+from __future__ import annotations
+
 from datetime import datetime
 from decimal import Decimal
 import math
 import os
+import secrets
 from typing import Any
-from database import get_db_cursor
-from estatisticas.rotas import criar_blueprint
 
 from flask import Flask, jsonify, request
 from mysql.connector import Error
+from dotenv import load_dotenv
+
+load_dotenv()
+
+from database import get_db_cursor
+from admin_reports import register_admin_reports
+
+try:
+    from estatisticas.rotas import criar_blueprint as criar_blueprint_estatisticas
+except ModuleNotFoundError as erro:
+    # The core app has its own /api/statistics endpoint if this blueprint is absent.
+    if erro.name != "estatisticas.rotas":
+        raise
+    criar_blueprint_estatisticas = None
 
 from dominios import (
     CPF,
@@ -42,14 +57,29 @@ from persistencia import (
 )
 
 app = Flask(__name__)
-app.register_blueprint(criar_blueprint(get_db_cursor))
+if criar_blueprint_estatisticas is not None:
+    app.register_blueprint(criar_blueprint_estatisticas(get_db_cursor))
 
 DB_CONFIG: dict[str, Any] = {
     "host": os.environ.get("DB_HOST", "localhost"),
+    "port": int(os.environ.get("DB_PORT", "3306")),
     "user": os.environ.get("DB_USER", "root"),
-    "password": os.environ.get("DB_PASSWORD", "SenhaForte123!"),
+    "password": os.environ.get("DB_PASSWORD", ""),
     "database": os.environ.get("DB_NAME", "sistemaOcorrencias"),
 }
+
+app.config.update(
+    SECRET_KEY=os.environ.get("ALERTADF_SECRET_KEY") or secrets.token_hex(32),
+    ADMIN_PASSWORD_HASH=os.environ.get("ALERTADF_ADMIN_PASSWORD_HASH", ""),
+    DB_HOST=DB_CONFIG["host"],
+    DB_PORT=DB_CONFIG["port"],
+    DB_USER=DB_CONFIG["user"],
+    DB_PASSWORD=DB_CONFIG["password"],
+    DB_NAME=DB_CONFIG["database"],
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+)
+register_admin_reports(app, register_home=False)
 
 gerenciador_db = ConexaoMySQL(DB_CONFIG)
 usuario_repo = UsuarioRepositorio(gerenciador_db)
