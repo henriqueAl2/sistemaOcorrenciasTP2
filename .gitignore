@@ -1,7 +1,24 @@
+# Local configuration and secrets
 .env
+.env.*
+!.env.example
+
+# Python environments and generated files
 .venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .coverage
 htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# JavaScript build artifacts and packages
+node_modules/
+dist/
+
+# Local/editor/OS files
+.DS_Store
+*.log
+*.mwb.bak
+*.beforefix

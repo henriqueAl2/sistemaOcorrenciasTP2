@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#073b4c">
+  <meta name="description" content="Mapa de ocorrências urbanas do AlertaDF">
+  <title>AlertaDF · Mapa de ocorrências</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script src="{{ url_for('static', filename='vendor/vue/vue.global.prod.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="AlertaDF página inicial">
+        <span class="brand-mark" aria-hidden="true">A</span>
+        <span>AlertaDF</span>
+      </a>
+      <nav class="main-nav" aria-label="Navegação principal">
+        <a href="/" aria-current="page">Mapa</a>
+        <a href="/admin/tipos">Administração</a>
+        <a class="nav-cta" href="/relatorios/">Relatórios</a>
+      </nav>
+    </header>
+
+    <main class="page-content">
+      <section class="intro">
+        <div>
+          <p class="eyebrow">Brasília · Distrito Federal</p>
+          <h1>Ocorrências da cidade, em um só lugar.</h1>
+          <p class="intro-copy">Consulte o mapa e registre um problema urbano com sua localização.</p>
+        </div>
+        <div class="live-indicator" :class="{ 'is-offline': occurrenceError, 'is-loading': loadingOccurrences }">
+          <span></span> [[ occurrenceError ? 'Sistema indisponível' : (loadingOccurrences ? 'Conectando…' : 'Sistema conectado') ]]
+        </div>
+      </section>
+
+      <section class="workspace" aria-label="Mapa e registro de ocorrências">
+        <section class="map-card panel" aria-labelledby="map-heading">
+          <div class="panel-heading map-heading">
+            <div>
+              <p class="eyebrow">Acompanhamento</p>
+              <h2 id="map-heading">Mapa de ocorrências</h2>
+            </div>
+            <span class="count-badge">[[ visibleCount ]] no mapa</span>
+          </div>
+
+          <form class="filters" @submit.prevent="loadOccurrences">
+            <label class="filter-field">
+              <span>Buscar</span>
+              <input v-model.trim="searchTerm" type="search" placeholder="Ex.: buraco, iluminação" aria-label="Buscar ocorrência">
+            </label>
+            <label class="filter-field">
+              <span>Região</span>
+              <input v-model.trim="regionFilter" type="search" placeholder="Ex.: Asa Norte" aria-label="Filtrar por região">
+            </label>
+            <button class="button button-light filter-button" type="submit" :disabled="loadingOccurrences">
+              <span aria-hidden="true">⌕</span> [[ loadingOccurrences ? 'Buscando…' : 'Filtrar' ]]
+            </button>
+          </form>
+
+          <div id="occurrence-map" class="map" role="application" aria-label="Mapa interativo de ocorrências"></div>
+          <div class="map-status" :class="{ 'is-error': occurrenceError }" role="status" aria-live="polite">
+            <span v-if="loadingOccurrences" class="spinner" aria-hidden="true"></span>
+            <span>[[ occurrenceMessage ]]</span>
+            <button v-if="occurrenceError" class="text-button" type="button" @click="loadOccurrences">Tentar novamente</button>
+          </div>
+          <p class="map-attribution">Mapa © OpenStreetMap contributors</p>
+        </section>
+
+        <aside class="form-card panel" aria-labelledby="form-heading">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Ajude a comunidade</p>
+              <h2 id="form-heading">Registrar ocorrência</h2>
+            </div>
+            <span class="form-icon" aria-hidden="true">＋</span>
+          </div>
+          <p class="form-intro">Informe o problema e marque onde ele aconteceu.</p>
+
+          <form class="occurrence-form" @submit.prevent="submitOccurrence">
+            <label class="form-field">
+              <span>CPF do usuário</span>
+              <input v-model="form.cpf" @input="formatCpf" type="text" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="000.000.000-00" required>
+            </label>
+
+            <label class="form-field">
+              <span>Tipo de ocorrência</span>
+              <select v-model.number="form.typeId" required :disabled="loadingTypes || !types.length">
+                <option value="" disabled>[[ loadingTypes ? 'Carregando tipos…' : 'Selecione um tipo' ]]</option>
+                <option v-for="type in types" :key="type.id" :value="type.id">[[ type.nome ]]</option>
+              </select>
+            </label>
+            <p v-if="typeError" class="field-help error-text">[[ typeError ]] <a href="/admin/tipos">Abrir administração</a></p>
+
+            <label class="form-field">
+              <span>Descrição</span>
+              <textarea v-model.trim="form.description" rows="3" maxlength="255" placeholder="Conte o que está acontecendo" required></textarea>
+            </label>
+
+            <label class="form-field">
+              <span>Endereço ou região</span>
+              <input v-model.trim="form.address" type="text" maxlength="45" placeholder="Ex.: Asa Norte" required>
+            </label>
+
+            <button class="button button-light gps-button" type="button" @click="getLocation" :disabled="locating">
+              <span aria-hidden="true">◎</span> [[ locating ? 'Obtendo localização…' : 'Usar minha localização' ]]
+            </button>
+            <p class="field-help" :class="{ 'error-text': gpsError }" role="status" aria-live="polite">[[ gpsMessage ]]</p>
+
+            <div v-if="form.latitude !== null && form.longitude !== null" class="coordinates">
+              <span>Latitude [[ form.latitude.toFixed(5) ]]</span>
+              <span>Longitude [[ form.longitude.toFixed(5) ]]</span>
+            </div>
+
+            <button class="button button-primary submit-button" type="submit" :disabled="submitting || !types.length">
+              [[ submitting ? 'Enviando…' : 'Enviar ocorrência' ]]
+            </button>
+            <p v-if="submitMessage" class="submit-message" :class="{ 'error-text': submitError, 'success-text': !submitError }" role="status" aria-live="polite">[[ submitMessage ]]</p>
+          </form>
+        </aside>
+      </section>
+
+      <section class="below-links" aria-label="Outras áreas do sistema">
+        <div><strong>Área administrativa</strong><span>Gerencie os tipos cadastrados.</span><a href="/admin/tipos">Acessar administração <span aria-hidden="true">→</span></a></div>
+        <div><strong>Relatórios</strong><span>Consulte indicadores e exporte os registros.</span><a href="/relatorios/">Abrir relatórios <span aria-hidden="true">→</span></a></div>
+      </section>
+    </main>
+
+    <footer class="footer"><span>AlertaDF</span><span>Registro e acompanhamento de ocorrências urbanas</span></footer>
+  </div>
+</body>
+</html>
