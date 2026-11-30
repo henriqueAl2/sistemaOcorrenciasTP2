@@ -1,4 +1,6 @@
 """Módulo de persistência (CRUD) das entidades no banco de dados MySQL."""
+from __future__ import annotations
+
 from typing import Any
 import mysql.connector
 from mysql.connector.abstracts import MySQLConnectionAbstract

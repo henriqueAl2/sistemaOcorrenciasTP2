@@ -1,15 +1,20 @@
 from contextlib import contextmanager
+import os
 from typing import Generator
+
 import mysql.connector
 from mysql.connector import Error
 from mysql.connector.connection import MySQLConnection
+from dotenv import load_dotenv
+
+load_dotenv()
 
 DB_CONFIG = {
-    "host": "localhost",
-    "port": 3306,
-    "user": "root",
-    "password": "SenhaForte123!",  
-    "database": "sistemaOcorrencias",
+    "host": os.getenv("DB_HOST", "localhost"),
+    "port": int(os.getenv("DB_PORT", "3306")),
+    "user": os.getenv("DB_USER", "root"),
+    "password": os.getenv("DB_PASSWORD", ""),
+    "database": os.getenv("DB_NAME", "sistemaOcorrencias"),
     "charset": "utf8mb4",
     "collation": "utf8mb4_unicode_ci",
     "autocommit": False,
