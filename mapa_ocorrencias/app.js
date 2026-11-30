@@ -6,11 +6,11 @@ L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
 
 const markersLayer = L.layerGroup().addTo(map);
 
-// For now, keep the local JSON.
-// Later, replace it with:
-// const OCCURRENCES_URL = "http://127.0.0.1:8000/api/occurrences";
+const OCCURRENCES_URL = "http://127.0.0.1:8001/api/occurrences";
 
-const OCCURRENCES_URL = "http://127.0.0.1:8000/api/occurrences";
+let currentLatitude = null;
+let currentLongitude = null;
+
 
 function normalizeOccurrence(occurrence) {
     return {
@@ -24,12 +24,14 @@ function normalizeOccurrence(occurrence) {
     };
 }
 
+
 function isValidOccurrence(occurrence) {
     return (
         Number.isFinite(occurrence.latitude) &&
         Number.isFinite(occurrence.longitude)
     );
 }
+
 
 function renderOccurrences(occurrences) {
     const normalizedOccurrences = occurrences
@@ -71,6 +73,7 @@ function renderOccurrences(occurrences) {
     return normalizedOccurrences.length;
 }
 
+
 function loadOccurrences() {
     markersLayer.clearLayers();
 
@@ -88,12 +91,6 @@ function loadOccurrences() {
             return response.json();
         })
         .then((occurrences) => {
-            if (!Array.isArray(occurrences)) {
-                throw new Error(
-                    "Invalid API response: expected an array"
-                );
-            }
-
             const loadedCount = renderOccurrences(occurrences);
 
             document.getElementById("message").textContent =
@@ -107,8 +104,122 @@ function loadOccurrences() {
         });
 }
 
+
 document
     .getElementById("reloadButton")
     .addEventListener("click", loadOccurrences);
+
+
+document
+    .getElementById("gpsButton")
+    .addEventListener("click", () => {
+        const gpsStatus = document.getElementById("gpsStatus");
+
+        if (!navigator.geolocation) {
+            gpsStatus.textContent =
+                "Geolocation is not supported by this browser.";
+            return;
+        }
+
+        gpsStatus.textContent = "Getting current location...";
+
+        navigator.geolocation.getCurrentPosition(
+            (position) => {
+                currentLatitude = position.coords.latitude;
+                currentLongitude = position.coords.longitude;
+
+                gpsStatus.textContent =
+                    `Location obtained: ${currentLatitude.toFixed(6)}, ${currentLongitude.toFixed(6)}`;
+            },
+            (error) => {
+                console.error("GPS error:", error);
+
+                gpsStatus.textContent =
+                    "Could not obtain current location.";
+            }
+        );
+    });
+
+
+document
+    .getElementById("submitOccurrence")
+    .addEventListener("click", async () => {
+        const registerMessage =
+            document.getElementById("registerMessage");
+
+        const cpf =
+            document.getElementById("cpf").value.trim();
+
+        const type =
+            document.getElementById("type").value.trim();
+
+        const description =
+            document.getElementById("description").value.trim();
+
+        const address =
+            document.getElementById("address").value.trim();
+
+        const typeId =
+            Number(document.getElementById("typeId").value);
+
+        if (
+            !cpf ||
+            !type ||
+            !description ||
+            !address ||
+            !currentLatitude ||
+            !currentLongitude
+        ) {
+            registerMessage.textContent =
+                "Preencha todos os campos e obtenha a localização GPS.";
+            return;
+        }
+
+        const occurrence = {
+            usuario_cpf: cpf,
+            tipo: type,
+            descricao: description,
+            endereco: address,
+            data: new Date().toISOString().split("T")[0],
+            latitude: currentLatitude,
+            longitude: currentLongitude,
+            tipo_ocorrencia_id: typeId
+        };
+
+        try {
+            registerMessage.textContent =
+                "Registrando ocorrência...";
+
+            const response = await fetch(OCCURRENCES_URL, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify(occurrence)
+            });
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    result.erro || "Erro ao registrar ocorrência"
+                );
+            }
+
+            registerMessage.textContent =
+                `Ocorrência registrada com sucesso! ID: ${result.id}`;
+
+            document.getElementById("description").value = "";
+
+            await loadOccurrences();
+
+        } catch (error) {
+            registerMessage.textContent =
+                "Erro ao registrar ocorrência.";
+
+            console.error("Registration error:", error);
+        }
+    });
+
 
 loadOccurrences();
