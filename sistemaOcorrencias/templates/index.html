@@ -13,7 +13,7 @@
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
 <body>
-  <div id="app" class="app-shell">
+  <div id="app" class="app-shell" data-admin="{{ 'true' if session.get('is_admin') else 'false' }}">
     <header class="topbar">
       <a class="brand" href="/" aria-label="AlertaDF página inicial">
         <span class="brand-mark" aria-hidden="true">A</span>
@@ -21,6 +21,7 @@
       </a>
       <nav class="main-nav" aria-label="Navegação principal">
         <a href="/" aria-current="page">Mapa</a>
+        <a href="#minha-area">Minha área<span v-if="unreadCount" class="nav-badge" :aria-label="`${unreadCount} notificações não lidas`">[[ unreadCount ]]</span></a>
         <a href="/admin/tipos">Administração</a>
         <a class="nav-cta" href="/relatorios/">Relatórios</a>
       </nav>
@@ -69,6 +70,42 @@
             <button v-if="occurrenceError" class="text-button" type="button" @click="loadOccurrences">Tentar novamente</button>
           </div>
           <p class="map-attribution">Mapa © OpenStreetMap contributors</p>
+
+          <section v-if="selected" class="selected-card" aria-labelledby="selected-heading">
+            <div class="selected-heading">
+              <div>
+                <p class="eyebrow">Ocorrência selecionada</p>
+                <h3 id="selected-heading">#[[ selected.id ]] · [[ selected.categoria_nome || selected.tipo || 'Ocorrência' ]]</h3>
+              </div>
+              <button class="icon-button" type="button" @click="clearSelection" aria-label="Fechar ocorrência selecionada">×</button>
+            </div>
+            <p v-if="selected.descricao" class="selected-description">[[ selected.descricao ]]</p>
+            <div class="selected-meta">
+              <span class="status-pill" :class="statusClass(currentStatus)">[[ statusLabel(currentStatus) ]]</span>
+              <span v-if="selected.endereco">[[ selected.endereco ]]</span>
+            </div>
+
+            <div class="selected-actions">
+              <button v-if="user.cpf" class="button button-light" type="button" @click="toggleFollow" :disabled="workingSelected || selectedFollowing === null">
+                [[ selectedFollowing ? 'Deixar de acompanhar' : 'Acompanhar' ]]
+              </button>
+              <p v-else class="field-help">Informe seu CPF em <a href="#minha-area">Minha área</a> para acompanhar esta ocorrência.</p>
+
+              <form v-if="isAdmin && nextOptions.length" class="status-form" @submit.prevent="changeStatus">
+                <label class="form-field">
+                  <span>Novo status (administrador)</span>
+                  <select v-model="nextStatus">
+                    <option v-for="option in nextOptions" :key="option" :value="option">[[ option ]]</option>
+                  </select>
+                </label>
+                <button class="button button-primary" type="submit" :disabled="workingSelected || !nextStatus">Alterar status</button>
+              </form>
+              <p v-else-if="isAdmin && selectedStatus" class="field-help">Status final: esta ocorrência não muda mais de status.</p>
+              <p v-else-if="!isAdmin" class="field-help">Para mudar o status, <a href="/login?next=/">entre como administrador</a>.</p>
+            </div>
+            <p v-if="selectedMessage" class="submit-message" :class="{ 'error-text': selectedError, 'success-text': !selectedError }" role="status" aria-live="polite">[[ selectedMessage ]]</p>
+          </section>
+          <p v-else class="field-help select-hint">Clique em um marcador para acompanhar a ocorrência ou ver o status.</p>
         </section>
 
         <aside class="form-card panel" aria-labelledby="form-heading">
@@ -122,6 +159,113 @@
             <p v-if="submitMessage" class="submit-message" :class="{ 'error-text': submitError, 'success-text': !submitError }" role="status" aria-live="polite">[[ submitMessage ]]</p>
           </form>
         </aside>
+      </section>
+
+      <section id="minha-area" class="personal-area" aria-labelledby="personal-heading">
+        <div class="panel identity-card">
+          <div>
+            <p class="eyebrow">Acompanhamento e notificações</p>
+            <h2 id="personal-heading">Minha área</h2>
+            <p class="form-intro">O sistema ainda não tem login de usuário: o CPF só identifica quem está usando esta página.</p>
+          </div>
+          <form v-if="!user.cpf" class="identity-form" @submit.prevent="identify">
+            <label class="form-field">
+              <span>Seu CPF</span>
+              <input :value="user.cpfInput" @input="formatUserCpf" type="text" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="000.000.000-00" required>
+            </label>
+            <button class="button button-primary" type="submit" :disabled="user.checking">[[ user.checking ? 'Verificando…' : 'Entrar' ]]</button>
+          </form>
+          <div v-else class="identity-current">
+            <span>Seu CPF</span>
+            <strong>[[ user.cpf ]]</strong>
+            <button class="text-button" type="button" @click="changeUser">Trocar CPF</button>
+          </div>
+          <p v-if="user.message" class="submit-message identity-message" :class="{ 'error-text': user.error }" role="status" aria-live="polite">[[ user.message ]]</p>
+        </div>
+
+        <div v-if="user.cpf" class="personal-grid">
+          <article class="panel" aria-labelledby="notifications-heading">
+            <div class="panel-heading">
+              <h2 id="notifications-heading">Notificações</h2>
+              <span class="count-badge">[[ unreadCount ]] não [[ unreadCount === 1 ? 'lida' : 'lidas' ]]</span>
+            </div>
+            <div class="card-actions">
+              <button class="text-button" type="button" @click="loadNotifications">Atualizar</button>
+              <button class="text-button" type="button" @click="markAllRead" :disabled="!unreadCount">Marcar todas como lidas</button>
+            </div>
+            <p v-if="notificationsMessage" class="field-help error-text">[[ notificationsMessage ]]</p>
+            <ul v-if="notifications.length" class="item-list">
+              <li v-for="notification in notifications" :key="notification.id" :class="{ 'is-unread': !notification.lida }">
+                <button class="item-main" type="button" @click="openNotification(notification)">
+                  <strong>[[ notification.mensagem ]]</strong>
+                  <span>[[ formatDateTime(notification.data_hora) ]][[ notification.id_ocorrencia ? ' · ver no mapa' : '' ]]</span>
+                </button>
+                <button v-if="!notification.lida" class="text-button" type="button" @click="markRead(notification)">Marcar como lida</button>
+              </li>
+            </ul>
+            <p v-else class="empty-text">Nenhuma notificação ainda.</p>
+          </article>
+
+          <article class="panel" aria-labelledby="following-heading">
+            <div class="panel-heading">
+              <h2 id="following-heading">Acompanhando</h2>
+              <span class="count-badge">[[ following.length ]]</span>
+            </div>
+            <p v-if="followingMessage" class="field-help error-text">[[ followingMessage ]]</p>
+            <ul v-if="following.length" class="item-list">
+              <li v-for="item in following" :key="item.id_ocorrencia">
+                <button class="item-main" type="button" @click="selectOccurrence(item.id_ocorrencia, { pan: true })">
+                  <strong>#[[ item.id_ocorrencia ]] · [[ item.tipo ]]</strong>
+                  <span><span class="status-pill" :class="statusClass(item.status)">[[ statusLabel(item.status) ]]</span> [[ item.endereco ]]</span>
+                </button>
+                <button class="text-button" type="button" @click="unfollow(item)">Deixar de acompanhar</button>
+              </li>
+            </ul>
+            <p v-else class="empty-text">Você ainda não acompanha nenhuma ocorrência. Clique em um marcador no mapa e use "Acompanhar".</p>
+          </article>
+
+          <article class="panel" aria-labelledby="alerts-heading">
+            <div class="panel-heading">
+              <h2 id="alerts-heading">Alertas por região</h2>
+              <span class="count-badge">[[ alerts.length ]]</span>
+            </div>
+            <p class="form-intro">Receba uma notificação quando alguém registrar uma ocorrência dentro do raio.</p>
+            <form class="occurrence-form" @submit.prevent="saveAlert">
+              <div class="button-row">
+                <button class="button button-light" type="button" @click="useLocationForAlert">Usar minha localização</button>
+                <button class="button button-light" type="button" @click="startPicking" :class="{ 'is-active': picking }">Escolher no mapa</button>
+              </div>
+              <div v-if="alertForm.latitude !== null" class="coordinates">
+                <span>Latitude [[ alertForm.latitude.toFixed(5) ]]</span>
+                <span>Longitude [[ alertForm.longitude.toFixed(5) ]]</span>
+              </div>
+              <label class="form-field">
+                <span>Raio (km, de 1 a 50)</span>
+                <input v-model.number="alertForm.radius" @input="drawAlerts" type="number" min="1" max="50" step="1" required>
+              </label>
+              <label class="form-field">
+                <span>Tipo de ocorrência</span>
+                <select v-model="alertForm.typeId">
+                  <option value="">Todos os tipos</option>
+                  <option v-for="type in types" :key="type.id" :value="type.id">[[ type.nome ]]</option>
+                </select>
+              </label>
+              <button class="button button-primary" type="submit" :disabled="savingAlert">[[ savingAlert ? 'Salvando…' : 'Criar alerta' ]]</button>
+              <p v-if="alertMessage" class="submit-message" :class="{ 'error-text': alertError, 'success-text': !alertError }" role="status" aria-live="polite">[[ alertMessage ]]</p>
+            </form>
+            <ul v-if="alerts.length" class="item-list alert-list">
+              <li v-for="alert in alerts" :key="alert.id">
+                <button class="item-main" type="button" @click="showAlert(alert)">
+                  <strong>Raio de [[ alert.raio_km ]] km · [[ typeName(alert.id_tipo) ]]</strong>
+                  <span v-if="alert.latitude !== null">Centro [[ alert.latitude.toFixed(4) ]], [[ alert.longitude.toFixed(4) ]] · ver no mapa</span>
+                  <span v-else>Centro sem coordenadas válidas</span>
+                </button>
+                <button class="text-button danger-text" type="button" @click="deleteAlert(alert)">Excluir</button>
+              </li>
+            </ul>
+          </article>
+        </div>
+        <p v-else class="empty-text personal-empty">Informe seu CPF para ver suas notificações, as ocorrências que você acompanha e seus alertas por região.</p>
       </section>
 
       <section class="below-links" aria-label="Outras áreas do sistema">
