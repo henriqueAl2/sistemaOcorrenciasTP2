@@ -112,3 +112,60 @@ h1 { max-width: 720px; margin-bottom: 8px; font-size: clamp(28px, 3vw, 38px); li
   .panel-heading h2 { font-size: 18px; }
   .count-badge { font-size: 10px; }
 }
+
+/* Acompanhamento, notificações e alertas por região (parte 3). */
+.nav-badge { display: inline-grid; min-width: 19px; height: 19px; margin-left: 6px; padding: 0 5px; place-items: center; border-radius: 999px; color: white; background: var(--danger); font-size: 11px; font-weight: 800; vertical-align: 1px; }
+.text-button:disabled { color: #96a6ab; cursor: default; text-decoration: none; }
+.danger-text { color: var(--danger); }
+.select-hint { margin: 10px 0 0; }
+.selected-card { display: grid; gap: 10px; margin-top: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: #f7fbfb; }
+.selected-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.selected-heading h3 { margin: 0; font-size: 17px; letter-spacing: -.02em; }
+.icon-button { width: 32px; height: 32px; flex: 0 0 auto; border: 0; border-radius: 8px; color: var(--muted); background: #e9f2f3; font-size: 20px; line-height: 1; cursor: pointer; }
+.icon-button:hover { color: var(--ink); }
+.selected-description { margin: 0; color: #36505a; font-size: 14px; }
+.selected-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.selected-actions { display: grid; gap: 10px; }
+.selected-actions > .button { justify-self: start; }
+.status-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
+.status-pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; white-space: nowrap; }
+.status-pill.is-open { color: #7a4d06; background: #fbefd5; }
+.status-pill.is-progress { color: var(--teal-dark); background: #e1f0f1; }
+.status-pill.is-done { color: var(--success); background: #dff1e8; }
+.status-pill.is-cancelled { color: #5d6b70; background: #eceff0; }
+.personal-area { display: grid; gap: 18px; margin-top: 18px; scroll-margin-top: 16px; }
+.identity-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, .7fr); align-items: center; gap: 8px 24px; }
+.identity-card h2 { margin: 0; font-size: 22px; letter-spacing: -.03em; }
+.identity-card .form-intro { margin: 6px 0 0; }
+.identity-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
+.identity-current { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; justify-self: end; }
+.identity-current span { color: var(--muted); font-size: 12px; font-weight: 700; }
+.identity-current strong { font-size: 17px; letter-spacing: .02em; }
+.identity-message { grid-column: 1 / -1; }
+.personal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 18px; }
+.personal-grid .panel-heading h2 { font-size: 18px; }
+.personal-grid .form-intro { margin: 10px 0 14px; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 14px; margin: 10px 0 4px; font-size: 12px; }
+.item-list { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.item-list li { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: 12px; }
+.item-list li.is-unread { border-color: #9fcfd3; background: #f1f9f9; box-shadow: inset 3px 0 0 var(--teal); }
+.item-list li > .text-button { justify-self: start; font-size: 12px; }
+.item-main { display: grid; gap: 3px; padding: 0; border: 0; color: inherit; background: transparent; text-align: left; cursor: pointer; }
+.item-main strong { font-size: 13px; }
+.item-main span { color: var(--muted); }
+.item-main:hover strong { color: var(--teal-dark); }
+.alert-list { margin-top: 16px; }
+.button-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.button-row .button { padding: 9px 8px; }
+.button.is-active { color: white; background: var(--teal); }
+.empty-text { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
+.personal-empty { margin: 0; padding: 0 4px; }
+
+@media (max-width: 1080px) {
+  .personal-grid { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 680px) {
+  .identity-card, .personal-grid { grid-template-columns: 1fr; }
+  .identity-current { justify-self: start; }
+  .status-form, .identity-form { grid-template-columns: 1fr; }
+}
