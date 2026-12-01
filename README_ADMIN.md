@@ -1,43 +1,28 @@
-# Administração e Relatórios
+# Administration, statistics, and reports
 
-O módulo está integrado à aplicação Flask em `sistemaOcorrencias/admin_reports.py` e usa as tabelas existentes em `sistemaOcorrencias/BancoDados/scriptSistema.sql`.
+This module is integrated into the main Flask app in `sistemaOcorrencias/admin_reports.py`. It uses the canonical schema in `sistemaOcorrencias/BancoDados/scriptSistema.sql` and does not create tables at runtime.
 
-## O que está incluído
+## Included screens
 
-- Acesso administrativo local com senha armazenada como hash em variável de ambiente.
-- Cadastro, edição e exclusão segura de tipos de ocorrência.
-- Relatório de ocorrências filtrado por data, tipo, status e local.
-- Resumos por tipo, status, local e mês; taxa de resolução; pesquisas por período, termo e região; usuários por perfil; download CSV.
-- Proteção CSRF nos formulários e consultas MySQL parametrizadas.
-- Validação dos nomes/descrições de tipos e do intervalo das datas conforme os domínios enviados pelo grupo.
+- `/login` — local administrator sign-in with CSRF protection.
+- `/admin/tipos` — create, edit, and safely remove occurrence types.
+- `/relatorios/` — filter occurrences by date, type, status, and location; review summary cards and groupings; export filtered rows to CSV or PDF.
 
-Siga as instruções de configuração e inicialização no `README.md`. O painel usa as rotas `/login`, `/admin/tipos` e `/relatorios` no mesmo servidor da API.
+In the Docker classroom setup, use the demo admin password shown in the root README. The local password is for demonstration only and is not the final group authentication system.
 
-## Endpoints JSON
+## API routes
 
-Os endpoints administrativos usam a sessão criada em `/login`. Sem uma sessão de administrador, retornam HTTP 401 em JSON. Filtros inválidos retornam HTTP 400; falhas no banco retornam HTTP 503.
+- `GET /api/statistics/overview` — filtered occurrence, search, and user aggregates; requires an administrator session.
+- `GET /api/reports/occurrences` — filtered occurrence records without CPF; requires an administrator session.
+- `GET /api/statistics/summary`, `/types`, `/regions`, and `/timeline?period=mes` — aggregated occurrence data.
+- `GET /api/statistics/users` and `/searches` — administrator-only aggregates.
+- `GET /api/reports/csv` and `/api/reports/pdf` — administrator-only analytical exports.
 
-- `GET /api/statistics/overview` retorna totais e agrupamentos de ocorrências, pesquisas e usuários.
-- `GET /api/reports/occurrences` retorna as ocorrências filtradas sem CPF ou outros identificadores de usuário.
+The HTML report exports preserve the active filters. CSV values are escaped to prevent spreadsheet formula execution. PDF text is escaped before being rendered.
 
-Ambos aceitam os filtros opcionais `start_date`, `end_date` (`AAAA-MM-DD`), `tipo` (ID do tipo), `status` e `local` (código do local). Exemplo: `/api/reports/occurrences?start_date=2026-11-01&tipo=2&local=101`.
+## Data limits
 
-O relatório agrupa pesquisas por `pesquisa.regiaoConsultada`, que já existe no esquema. As ocorrências são agrupadas por local; não há uma região da ocorrência no banco até o grupo definir como representá-la.
-
-## Como o protótipo usa o esquema atual
-
-- Cada tipo associa-se a um local; o formulário pede essa associação.
-- `Ocorrencia.tipoOcorrencia_idtipoOcorrencia` liga a ocorrência ao tipo. O filtro e os agrupamentos usam essa chave estrangeira.
-- Para preservar o histórico, o painel bloqueia exclusão e renomeação de tipos ligados a ocorrências ou alertas. A descrição pode ser atualizada sem alterar o nome usado no histórico.
-- O esquema atual gera o ID do tipo com `AUTO_INCREMENT`; o módulo deixa essa geração para o MySQL.
-- A data dos relatórios usa DATE(hora) quando hora está preenchida; quando está vazia, usa data.
-- A taxa de resolução reconhece os status `Resolvida` e `resolvida`, conforme os dados estejam gravados com maiúscula ou minúscula.
-- Os filtros de data aceitam anos de 2026 a 2999. Nomes e descrições de tipos aceitam letras, números, espaços, vírgulas e pontos, sem pontuação repetida.
-- Pesquisas no período são filtradas por `pesquisa.dataHora`. O total de usuários é atual; a tabela `Usuario` não armazena data de cadastro para uma série histórica mensal.
-- O acesso por hash configurado no `.env` é temporário. Ele não substitui a autenticação que o grupo ainda precisa integrar com a tabela `Usuario`.
-
-## Limites do relatório
-
-- O login administrativo do painel é local e provisório; precisa ser alinhado à autenticação final do grupo.
-- `Usuario` não possui data de cadastro. O relatório mostra o total atual de usuários e não calcula cadastros por mês.
-- As pesquisas são agrupadas pela região consultada. As ocorrências são agrupadas por local cadastrado, pois não há uma região de ocorrência separada no esquema atual.
+- The database does not store a user-registration date, so reports show the current user total rather than a monthly registration trend.
+- Search statistics use `pesquisa.dataHora`; occurrence statistics use the occurrence date or timestamp.
+- Occurrences are grouped by their saved local address. The schema does not store a separate administrative region for an occurrence.
+- A type linked to an occurrence or alert cannot be renamed or deleted, preserving the historical record.

@@ -8,9 +8,10 @@ import os
 import secrets
 from typing import Any
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, render_template, request, session
 from mysql.connector import Error
 from dotenv import load_dotenv
+from werkzeug.security import generate_password_hash
 
 load_dotenv()
 
@@ -58,7 +59,12 @@ from persistencia import (
 
 app = Flask(__name__)
 if criar_blueprint_estatisticas is not None:
-    app.register_blueprint(criar_blueprint_estatisticas(get_db_cursor))
+    app.register_blueprint(
+        criar_blueprint_estatisticas(
+            get_db_cursor,
+            autorizar_admin=lambda: session.get("is_admin") is True,
+        )
+    )
 
 DB_CONFIG: dict[str, Any] = {
     "host": os.environ.get("DB_HOST", "localhost"),
@@ -68,9 +74,15 @@ DB_CONFIG: dict[str, Any] = {
     "database": os.environ.get("DB_NAME", "sistemaOcorrencias"),
 }
 
+admin_password_hash = os.environ.get("ALERTADF_ADMIN_PASSWORD_HASH", "")
+if not admin_password_hash and os.environ.get("ALERTADF_ADMIN_PASSWORD"):
+    admin_password_hash = generate_password_hash(
+        os.environ["ALERTADF_ADMIN_PASSWORD"], method="pbkdf2:sha256"
+    )
+
 app.config.update(
     SECRET_KEY=os.environ.get("ALERTADF_SECRET_KEY") or secrets.token_hex(32),
-    ADMIN_PASSWORD_HASH=os.environ.get("ALERTADF_ADMIN_PASSWORD_HASH", ""),
+    ADMIN_PASSWORD_HASH=admin_password_hash,
     DB_HOST=DB_CONFIG["host"],
     DB_PORT=DB_CONFIG["port"],
     DB_USER=DB_CONFIG["user"],
@@ -90,6 +102,25 @@ notificacao_repo = NotificacaoRepositorio(gerenciador_db)
 pesquisa_repo = PesquisaRepositorio(gerenciador_db)
 acompanhamento_repo = AcompanhamentoRepositorio(gerenciador_db)
 alerta_regiao_repo = AlertaRegiaoRepositorio(gerenciador_db)
+
+
+@app.get("/")
+def home() -> Any:
+    """Serve the Vue map as the unified application home page."""
+    return render_template("index.html")
+
+
+@app.get("/healthz")
+def healthz() -> tuple[Any, int]:
+    """Report readiness only after the configured MySQL database responds."""
+    try:
+        with gerenciador_db.conectar() as conexao:
+            with conexao.cursor() as cursor:
+                cursor.execute("SELECT 1")
+                cursor.fetchone()
+        return jsonify({"status": "ok", "database": "ready"}), 200
+    except Error:
+        return jsonify({"status": "unavailable", "database": "unavailable"}), 503
 
 
 @app.after_request
@@ -529,4 +560,8 @@ def obter_estatisticas() -> tuple[Any, int]:
 
 
 if __name__ == "__main__":
-    app.run(debug=True, host="0.0.0.0", port=8001)
+    app.run(
+        debug=os.environ.get("FLASK_DEBUG", "0") == "1",
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", "8001")),
+    )

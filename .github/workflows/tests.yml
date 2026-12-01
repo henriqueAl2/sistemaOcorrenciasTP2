@@ -1,0 +1,75 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.12"]
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: test-password
+          MYSQL_DATABASE: sistemaOcorrencias
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -ptest-password --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+          --health-start-period=20s
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_NAME: sistemaOcorrencias
+      DB_USER: root
+      DB_PASSWORD: test-password
+      ALERTADF_SECRET_KEY: workflow-test-only
+      ALERTADF_ADMIN_PASSWORD: workflow-test-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Initialize clean MySQL schema and demo rows
+        run: |
+          mysql -h 127.0.0.1 -uroot -ptest-password < sistemaOcorrencias/BancoDados/scriptSistema.sql
+          mysql -h 127.0.0.1 -uroot -ptest-password < sistemaOcorrencias/BancoDados/demo-seed.sql
+      - name: Run project tests
+        working-directory: sistemaOcorrencias
+        run: python -m pytest -q teste_*.py
+
+  compose-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the fresh-clone app
+        run: docker compose up --build -d
+      - name: Verify the seeded map and ready database
+        run: |
+          set -eu
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8001/healthz; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            docker compose logs
+            exit 1
+          fi
+          curl --fail --silent http://127.0.0.1:8001/api/occurrences | python -c 'import json,sys; rows=json.load(sys.stdin); assert len(rows)==1 and rows[0]["latitude"] is not None; print("seeded map OK")'
+          curl --fail --silent http://127.0.0.1:8001/static/app.js | grep -q 'createApp'
+      - name: Stop and remove the demo database
+        if: always()
+        run: docker compose down -v

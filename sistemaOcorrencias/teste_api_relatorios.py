@@ -1,4 +1,6 @@
 from datetime import date, datetime
+import re
+from werkzeug.security import generate_password_hash
 
 import admin_reports
 from admin_reports import create_app
@@ -87,3 +89,68 @@ def test_report_api_serializes_occurrences_without_user_identifiers(monkeypatch)
     assert payload["occurrences"][0]["date"] == "2026-11-13T09:30:00"
     assert payload["occurrences"][0]["location"] == {"id": 10, "address": "Centro"}
     assert "cpf" not in payload["occurrences"][0]
+
+
+def test_filtered_csv_export_escapes_spreadsheet_formulas(monkeypatch):
+    client = create_app().test_client()
+    _authenticate(client)
+    monkeypatch.setattr(admin_reports, "_occurrences", lambda filters: [{
+        "id": 1,
+        "tipo": "Buraco",
+        "descricao": "=HYPERLINK(\"https://example.invalid\")",
+        "hora": None,
+        "data": date(2026, 11, 30),
+        "status": "Aberta",
+        "local_codigo": 1,
+        "endereco": "Asa Norte",
+    }])
+
+    response = client.get("/relatorios/exportar.csv")
+
+    assert response.status_code == 200
+    assert "'=HYPERLINK" in response.get_data(as_text=True)
+
+
+def test_filtered_pdf_export_is_a_download(monkeypatch):
+    client = create_app().test_client()
+    _authenticate(client)
+    monkeypatch.setattr(admin_reports, "_report_data", lambda filters: {
+        "total": 1,
+        "indicators": {"resolvidas": 0, "taxa_resolucao": 0.0},
+        "by_month": [{"mes": "2026-11", "total": 1}],
+        "by_type": [{"rotulo": "Buraco", "total": 1}],
+        "by_status": [{"rotulo": "Aberta", "total": 1}],
+        "by_local": [{"rotulo": "Asa Norte", "total": 1}],
+    })
+
+    response = client.get("/relatorios/exportar.pdf?start_date=2026-11-01")
+
+    assert response.status_code == 200
+    assert response.mimetype == "application/pdf"
+    assert response.headers["Content-Disposition"].endswith("relatorio-ocorrencias.pdf")
+    assert response.data.startswith(b"%PDF")
+
+
+def test_admin_login_checks_csrf_and_sets_a_session():
+    app = create_app()
+    app.config["ADMIN_PASSWORD_HASH"] = generate_password_hash(
+        "demo-password", method="pbkdf2:sha256"
+    )
+    client = app.test_client()
+
+    page = client.get("/login")
+    token = re.search(r'name="csrf_token" value="([^"]+)"', page.get_data(as_text=True))
+    assert page.status_code == 200
+    assert token is not None
+
+    rejected = client.post("/login", data={"password": "demo-password"})
+    assert rejected.status_code == 400
+
+    accepted = client.post("/login", data={
+        "csrf_token": token.group(1),
+        "password": "demo-password",
+    })
+    assert accepted.status_code == 302
+    assert accepted.headers["Location"].endswith("/relatorios/")
+    with client.session_transaction() as browser_session:
+        assert browser_session["is_admin"] is True

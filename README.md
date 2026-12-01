@@ -1,59 +1,84 @@
-# Sistema de Registro e Acompanhamento de Ocorrências
+# AlertaDF — Sistema de Registro e Acompanhamento de Ocorrências
 
-Aplicação Flask e MySQL para registrar ocorrências, consultar dados do mapa e disponibilizar recursos administrativos e relatórios.
+AlertaDF reúne o mapa de ocorrências, registro com GPS, administração de tipos e relatórios em uma aplicação Flask, Vue e MySQL.
 
-## Executar localmente
+## Iniciar após clonar
 
-1. Instale Python 3.9 ou superior e MySQL.
-2. Na pasta do projeto, crie e ative um ambiente virtual:
-
-   ```sh
-   python3 -m venv .venv
-   source .venv/bin/activate
-   ```
-
-3. Instale as dependências e configure o arquivo local:
+1. Instale Docker Desktop (ou Docker Engine com Docker Compose v2).
+2. Na pasta do projeto, execute:
 
    ```sh
-   pip install -r requirements.txt
-   cp .env.example .env
+   docker compose up --build -d
    ```
 
-4. Configure as variáveis `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` e `DB_PASSWORD` no `.env`. Prepare o banco com `sistemaOcorrencias/BancoDados/scriptSistema.sql`.
+3. Abra <http://localhost:8001>.
 
-5. Gere um hash para a senha local do painel administrativo:
+O primeiro início cria o banco MySQL, aplica o esquema e adiciona uma ocorrência de demonstração para o mapa. Não é necessário criar `.env`, instalar Node.js ou instalar o MySQL no computador.
 
-   ```sh
-   python -c 'from getpass import getpass; from dotenv import set_key; from werkzeug.security import generate_password_hash; set_key(".env", "ALERTADF_ADMIN_PASSWORD_HASH", generate_password_hash(getpass("Senha administrativa: "), method="pbkdf2:sha256"))'
-   ```
+### Acesso de demonstração
 
-6. Inicie o servidor, a partir da pasta `sistemaOcorrencias`:
+- Painel administrativo: abra **Relatórios** ou **Administração** e entre com `admin12345`.
+- Usuário de demonstração para registrar: CPF `529.982.247-25` (a página formata o CPF enquanto você digita).
+- O mapa inicial já mostra uma ocorrência de exemplo em Brasília.
 
-   ```sh
-   python app.py
-   ```
+Essas credenciais existem somente para a demonstração local. Não publique esta configuração em um servidor público.
 
-O servidor fica disponível em `http://127.0.0.1:8001`. O script SQL deve ser aplicado manualmente; a aplicação não altera o esquema automaticamente. Use `scriptTesteSistema.sql` somente em um banco descartável, pois ele recria dados de teste.
+### Parar ou reiniciar
 
-## Recursos
+```sh
+docker compose down
+```
 
-- `GET /api/occurrences` — lista ocorrências para o mapa, com filtros opcionais.
-- `POST /api/occurrences` — registra uma ocorrência com coordenadas GPS.
-- `GET /api/statistics` — consulta o resumo administrativo existente no banco.
-- `/login` — acesso local ao painel administrativo.
-- `/admin/tipos` — cadastro, edição e exclusão de tipos de ocorrência.
-- `/relatorios` — filtros, indicadores, agrupamentos e exportação CSV.
-- `GET /api/statistics/overview` — resumo em JSON para o painel.
-- `GET /api/reports/occurrences` — ocorrências filtradas em JSON, sem identificadores de usuários.
+Para apagar o banco local de demonstração e recriá-lo do zero:
 
-O acesso administrativo por hash é provisório e ainda precisa ser alinhado à autenticação final do grupo. Consulte [README_ADMIN.md](README_ADMIN.md) para os detalhes do módulo de relatórios.
+```sh
+docker compose down -v
+docker compose up --build -d
+```
+
+A remoção do volume apaga os dados salvos localmente.
+
+## O que está integrado
+
+- **Página inicial em Vue:** mapa, filtros, consulta de tipos, localização GPS e registro de ocorrência.
+- **API Flask:** ocorrências, tipos, estatísticas, acompanhamento e notificações.
+- **Administração:** login local, cadastro e gerenciamento de tipos de ocorrência.
+- **Relatórios:** filtros por período, tipo, status e local; indicadores e exportação em CSV e PDF.
+- **MySQL:** esquema, views, triggers e dados de demonstração inicializados automaticamente no primeiro início.
+- **Arquivos do mapa:** Vue 3.5.13 e Leaflet 1.9.4 ficam no próprio repositório, evitando instalação de Node e dependência de CDN.
+
+## Rotas principais
+
+| Rota | Uso |
+| --- | --- |
+| `/` | Página inicial e mapa Vue |
+| `/api/occurrences` | Consultar ou registrar ocorrências |
+| `/api/occurrence-types` | Consultar tipos disponíveis |
+| `/admin/tipos` | Gerenciar tipos de ocorrência (requer login) |
+| `/relatorios/` | Indicadores e filtros (requer login) |
+| `/relatorios/exportar.csv` | Exportar as ocorrências filtradas em CSV |
+| `/relatorios/exportar.pdf` | Exportar os indicadores filtrados em PDF |
+| `/api/statistics/summary` | Resumo estatístico |
+| `/api/statistics/types` | Contagem por tipo |
+| `/api/statistics/regions` | Contagem por local |
+| `/api/statistics/timeline?period=mes` | Evolução por dia ou mês |
+| `/api/statistics/users` | Indicadores de usuários (requer login) |
+| `/api/statistics/searches` | Indicadores de pesquisas (requer login) |
+| `/api/reports/csv` e `/api/reports/pdf` | Exportar o relatório analítico (requer login) |
+| `/healthz` | Verificar a aplicação e a conexão com o MySQL |
 
 ## Testes
 
-Instale as dependências de desenvolvimento com `pip install -r requirements-dev.txt`. A partir da pasta `sistemaOcorrencias`, execute:
+Com Python 3.9 ou superior:
 
 ```sh
-pytest -q teste_api_relatorios.py teste_persistencia.py
+python -m pip install -r requirements-dev.txt
+cd sistemaOcorrencias
+python -m pytest -q teste_*.py
 ```
 
-Os testes de integração que usam MySQL devem rodar apenas em um banco descartável.
+Os mesmos testes são executados no GitHub Actions com MySQL limpo e Python 3.9 e 3.12.
+
+## Execução sem Docker
+
+Também é possível executar Flask e MySQL instalados localmente. Crie um ambiente virtual, instale `requirements.txt`, copie `.env.example` para `.env`, configure a conexão MySQL, aplique `sistemaOcorrencias/BancoDados/scriptSistema.sql` e `demo-seed.sql`, e então execute `python app.py` dentro de `sistemaOcorrencias`.

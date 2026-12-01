@@ -33,6 +33,7 @@ if __package__:
         contar_usuarios_por_perfil,
         gerar_indicadores_gerais,
     )
+    from .relatorios.exportacao import gerar_pdf
 else:
     from estatisticas.calculos import (
         contar_ocorrencias_por_mes,
@@ -41,6 +42,7 @@ else:
         contar_usuarios_por_perfil,
         gerar_indicadores_gerais,
     )
+    from relatorios.exportacao import gerar_pdf
 
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
@@ -254,7 +256,10 @@ REPORTS_BODY = """
 </section>
 <section class="card">
   <div class="actions" style="justify-content:space-between"><h2>Ocorrências</h2>
-    <a class="button secondary" href="{{ url_for('reports.export_csv', start_date=filters.start_date, end_date=filters.end_date, tipo=filters.tipo, status=filters.status, local=filters.local) }}">Baixar CSV</a>
+    <div class="actions">
+      <a class="button secondary" href="{{ url_for('reports.export_csv', start_date=filters.start_date, end_date=filters.end_date, tipo=filters.tipo, status=filters.status, local=filters.local) }}">Baixar CSV</a>
+      <a class="button secondary" href="{{ url_for('reports.export_pdf', start_date=filters.start_date, end_date=filters.end_date, tipo=filters.tipo, status=filters.status, local=filters.local) }}">Baixar PDF</a>
+    </div>
   </div>
   {% if ocorrencias %}<div class="table-wrap"><table>
     <thead><tr><th>ID</th><th>Data</th><th>Tipo</th><th>Status</th><th>Local</th><th>Descrição</th></tr></thead>
@@ -824,11 +829,48 @@ def export_csv():
             when = row["data"].strftime("%d/%m/%Y")
         else:
             when = ""
-        writer.writerow([row["id"], when, row["tipo"] or "", row["status"] or "",
-                         row["endereco"] or f"Local #{row['local_codigo']}", row["descricao"] or ""])
+        cells = [
+            row["id"],
+            when,
+            row["tipo"] or "",
+            row["status"] or "",
+            row["endereco"] or f"Local #{row['local_codigo']}",
+            row["descricao"] or "",
+        ]
+        writer.writerow([_csv_safe_value(value) for value in cells])
     response = make_response("\ufeff" + output.getvalue())
     response.headers["Content-Type"] = "text/csv; charset=utf-8"
     response.headers["Content-Disposition"] = "attachment; filename=relatorio-ocorrencias.csv"
+    return response
+
+
+def _csv_safe_value(value):
+    """Prevent exported text from being interpreted as a spreadsheet formula."""
+    text = "" if value is None else str(value)
+    if text.lstrip().startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + text
+    return text
+
+
+@reports_bp.get("/exportar.pdf")
+@_admin_only
+def export_pdf():
+    filters = _filters()
+    data = _report_data(filters)
+    report = {
+        "Resumo": {
+            "Ocorrências no filtro": data["total"],
+            "Ocorrências resolvidas": data["indicators"]["resolvidas"],
+            "Taxa de resolução (%)": data["indicators"]["taxa_resolucao"],
+        },
+        "Ocorrências por mês": {row["mes"]: row["total"] for row in data["by_month"]},
+        "Ocorrências por tipo": {row["rotulo"]: row["total"] for row in data["by_type"]},
+        "Ocorrências por status": {row["rotulo"]: row["total"] for row in data["by_status"]},
+        "Ocorrências por local": {row["rotulo"]: row["total"] for row in data["by_local"]},
+    }
+    response = make_response(gerar_pdf(report))
+    response.headers["Content-Type"] = "application/pdf"
+    response.headers["Content-Disposition"] = "attachment; filename=relatorio-ocorrencias.pdf"
     return response
 
 
