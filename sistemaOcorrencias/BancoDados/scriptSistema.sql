@@ -1,5 +1,9 @@
 -- MySQL Workbench Forward Engineering
 
+-- Arquivo em UTF-8: sem esta linha, o cliente mysql de um terminal sem UTF-8
+-- grava os acentos errados (a tabela Notificação ficaria NotificaÃ§Ã£o).
+SET NAMES utf8mb4;
+
 SET @OLD_UNIQUE_CHECKS=@@UNIQUE_CHECKS, UNIQUE_CHECKS=0;
 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0;
 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION';
@@ -124,11 +128,18 @@ CREATE TABLE IF NOT EXISTS `sistemaOcorrencias`.`Notificação` (
   `dataHora` DATETIME NULL,
   `lida` ENUM("sim", "nao") NULL,
   `Usuario_CPF` VARCHAR(14) NOT NULL,
+  `Ocorrencia_idOcorrencia` INT NULL,
   PRIMARY KEY (`idNotificação`),
   INDEX `fk_Notificação_Usuario1_idx` (`Usuario_CPF` ASC) VISIBLE,
+  INDEX `fk_Notificacao_Ocorrencia1_idx` (`Ocorrencia_idOcorrencia` ASC) VISIBLE,
   CONSTRAINT `fk_Notificação_Usuario1`
     FOREIGN KEY (`Usuario_CPF`)
     REFERENCES `sistemaOcorrencias`.`Usuario` (`CPF`)
+    ON DELETE NO ACTION
+    ON UPDATE NO ACTION,
+  CONSTRAINT `fk_Notificacao_Ocorrencia1`
+    FOREIGN KEY (`Ocorrencia_idOcorrencia`)
+    REFERENCES `sistemaOcorrencias`.`Ocorrencia` (`idOcorrencia`)
     ON DELETE NO ACTION
     ON UPDATE NO ACTION)
 ENGINE = InnoDB;
@@ -167,11 +178,19 @@ CREATE TABLE IF NOT EXISTS `sistemaOcorrencias`.`Acompanhamento` (
   `idAcompanhamento` INT NOT NULL AUTO_INCREMENT,
   `dataInicio` DATE NULL,
   `Usuario_CPF` VARCHAR(14) NOT NULL,
+  `Ocorrencia_idOcorrencia` INT NULL,
   PRIMARY KEY (`idAcompanhamento`, `Usuario_CPF`),
   INDEX `fk_Acompanhamento_Usuario1_idx` (`Usuario_CPF` ASC) VISIBLE,
+  INDEX `fk_Acompanhamento_Ocorrencia1_idx` (`Ocorrencia_idOcorrencia` ASC) VISIBLE,
+  UNIQUE INDEX `uq_Acompanhamento_usuario_ocorrencia` (`Usuario_CPF` ASC, `Ocorrencia_idOcorrencia` ASC) VISIBLE,
   CONSTRAINT `fk_Acompanhamento_Usuario1`
     FOREIGN KEY (`Usuario_CPF`)
     REFERENCES `sistemaOcorrencias`.`Usuario` (`CPF`)
+    ON DELETE NO ACTION
+    ON UPDATE NO ACTION,
+  CONSTRAINT `fk_Acompanhamento_Ocorrencia1`
+    FOREIGN KEY (`Ocorrencia_idOcorrencia`)
+    REFERENCES `sistemaOcorrencias`.`Ocorrencia` (`idOcorrencia`)
     ON DELETE NO ACTION
     ON UPDATE NO ACTION)
 ENGINE = InnoDB;
@@ -186,11 +205,18 @@ CREATE TABLE IF NOT EXISTS `sistemaOcorrencias`.`AlertaRegiao` (
   `longitudeCentro` DECIMAL(11,8) NULL,
   `raioKM` INT NULL,
   `Usuario_CPF` VARCHAR(14) NOT NULL,
+  `tipoOcorrencia_idtipoOcorrencia` INT NULL,
   PRIMARY KEY (`idAlertaRegiao`),
   INDEX `fk_AlertaRegiao_Usuario1_idx` (`Usuario_CPF` ASC) VISIBLE,
+  INDEX `fk_AlertaRegiao_tipoOcorrencia1_idx` (`tipoOcorrencia_idtipoOcorrencia` ASC) VISIBLE,
   CONSTRAINT `fk_AlertaRegiao_Usuario1`
     FOREIGN KEY (`Usuario_CPF`)
     REFERENCES `sistemaOcorrencias`.`Usuario` (`CPF`)
+    ON DELETE NO ACTION
+    ON UPDATE NO ACTION,
+  CONSTRAINT `fk_AlertaRegiao_tipoOcorrencia1`
+    FOREIGN KEY (`tipoOcorrencia_idtipoOcorrencia`)
+    REFERENCES `sistemaOcorrencias`.`tipoOcorrencia` (`idtipoOcorrencia`)
     ON DELETE NO ACTION
     ON UPDATE NO ACTION)
 ENGINE = InnoDB;
@@ -248,7 +274,7 @@ SELECT
 
 
 -- =============================================================================
--- TRIGGERS (Automação de Alertas e Notificações)
+-- TRIGGERS (Automação de Alertas)
 -- =============================================================================
 
 DELIMITER $$
@@ -275,43 +301,11 @@ BEGIN
     );
 END$$
 
--- 2. Trigger: Ao atualizar o status de uma Ocorrencia, notifica o autor e seguidores
+-- 2. As notificações de mudança de status são criadas pela API de status
+--    (PATCH /api/ocorrencias/<id>/status, pacote acompanhamento), na mesma
+--    transação do status, só para quem acompanha a ocorrência. O trigger antigo
+--    de UPDATE é removido para não duplicar essas notificações.
 DROP TRIGGER IF EXISTS `trg_after_update_ocorrencia_notificacao`$$
-CREATE TRIGGER `trg_after_update_ocorrencia_notificacao`
-AFTER UPDATE ON `Ocorrencia`
-FOR EACH ROW
-BEGIN
-    IF OLD.status <> NEW.status THEN
-        -- Notifica o usuário que registrou a ocorrência
-        INSERT INTO `Notificação` (
-            mensagem,
-            dataHora,
-            lida,
-            Usuario_CPF
-        )
-        VALUES (
-            LEFT(CONCAT('Ocorrencia #', NEW.idOcorrencia, ' -> ', NEW.status), 45),
-            NOW(),
-            'nao',
-            NEW.Usuario_CPF
-        );
-
-        -- Notifica todos os usuários que estão acompanhando ocorrências no sistema
-        INSERT INTO `Notificação` (
-            mensagem,
-            dataHora,
-            lida,
-            Usuario_CPF
-        )
-        SELECT DISTINCT
-            LEFT(CONCAT('Atualizacao #', NEW.idOcorrencia, ': ', NEW.status), 45),
-            NOW(),
-            'nao',
-            a.Usuario_CPF
-        FROM `Acompanhamento` a
-        WHERE a.Usuario_CPF <> NEW.Usuario_CPF;
-    END IF;
-END$$
 
 DELIMITER ;
 
