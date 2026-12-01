@@ -68,7 +68,8 @@ jobs:
             docker compose logs
             exit 1
           fi
-          curl --fail --silent http://127.0.0.1:8001/api/occurrences | python -c 'import json,sys; rows=json.load(sys.stdin); assert len(rows)==1 and rows[0]["latitude"] is not None; print("seeded map OK")'
+          curl --fail --silent http://127.0.0.1:8001/api/occurrences | python -c 'import json,sys; rows=json.load(sys.stdin); assert len(rows)==6 and all(r["latitude"] is not None for r in rows), len(rows); print("seeded map OK")'
+          curl --fail --silent http://127.0.0.1:8001/api/occurrence-types | python -c 'import json,sys; rows=json.load(sys.stdin); assert len(rows)==3, rows; print("seeded types OK")'
           curl --fail --silent http://127.0.0.1:8001/static/app.js | grep -q 'createApp'
       - name: Stop and remove the demo database
         if: always()
