@@ -1,3 +1,7 @@
+-- Arquivo em UTF-8: sem esta linha, o cliente mysql de um terminal sem UTF-8
+-- grava os acentos errados (a tabela Notificação ficaria NotificaÃ§Ã£o).
+SET NAMES utf8mb4;
+
 USE sistemaOcorrencias;
 
 -- Demo account used only by this local classroom setup.

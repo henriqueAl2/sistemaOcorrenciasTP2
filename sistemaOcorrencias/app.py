@@ -17,6 +17,7 @@ load_dotenv()
 
 from database import get_db_cursor
 from admin_reports import register_admin_reports
+from acompanhamento import notificar_nova_ocorrencia, register_acompanhamento
 
 try:
     from estatisticas.rotas import criar_blueprint as criar_blueprint_estatisticas
@@ -33,11 +34,9 @@ from dominios import (
     Senha,
     TextoCurto,
     TextoLongo,
-    TipoNotificacao,
     TipoUsuario,
 )
 from entidades import (
-    Acompanhamento,
     AlertaRegiao,
     Local,
     Ocorrencia,
@@ -50,7 +49,6 @@ from persistencia import (
     AlertaRegiaoRepositorio,
     ConexaoMySQL,
     LocalRepositorio,
-    NotificacaoRepositorio,
     OcorrenciaRepositorio,
     PesquisaRepositorio,
     TipoOcorrenciaRepositorio,
@@ -92,13 +90,14 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",
 )
 register_admin_reports(app, register_home=False)
+# Acompanhamento, notificações, status e alertas por região (rotas em /api, JSON).
+register_acompanhamento(app)
 
 gerenciador_db = ConexaoMySQL(DB_CONFIG)
 usuario_repo = UsuarioRepositorio(gerenciador_db)
 local_repo = LocalRepositorio(gerenciador_db)
 tipo_repo = TipoOcorrenciaRepositorio(gerenciador_db)
 ocorrencia_repo = OcorrenciaRepositorio(gerenciador_db)
-notificacao_repo = NotificacaoRepositorio(gerenciador_db)
 pesquisa_repo = PesquisaRepositorio(gerenciador_db)
 acompanhamento_repo = AcompanhamentoRepositorio(gerenciador_db)
 alerta_regiao_repo = AlertaRegiaoRepositorio(gerenciador_db)
@@ -253,7 +252,8 @@ def listar_ocorrencias() -> tuple[Any, int]:
 def criar_ocorrencia_com_gps() -> tuple[Any, int]:
     """
     Fluxo completo: Valida domínios -> Salva Local com GPS -> Salva Ocorrencia
-    -> Trigger gera Alerta automaticamente no MySQL.
+    -> Trigger gera Alerta automaticamente no MySQL -> Notifica quem tem alerta
+    por região que cobre o local da ocorrência.
     """
     dados = request.get_json(silent=True) or {}
     try:
@@ -315,6 +315,15 @@ def criar_ocorrencia_com_gps() -> tuple[Any, int]:
                 id_ocorrencia = int(cursor.lastrowid or 0)
             conexao.commit()
 
+        # 3. Avisa os alertas por região. A ocorrência já está gravada: uma falha
+        #    aqui fica no log e não desfaz o registro nem muda a resposta.
+        try:
+            notificar_nova_ocorrencia(id_ocorrencia)
+        except Exception:
+            app.logger.exception(
+                "Falha ao notificar os alertas por região da ocorrência %s", id_ocorrencia
+            )
+
         return jsonify(
             {
                 "id": id_ocorrencia,
@@ -332,14 +341,34 @@ def criar_ocorrencia_com_gps() -> tuple[Any, int]:
         return jsonify({"erro": f"Erro de banco de dados: {erro}"}), 500
 
 
+def _status_da_ocorrencia(id_ocorrencia: int, id_tipo: int) -> str | None:
+    """Status gravado da ocorrência (``None`` se estiver vazio)."""
+    with gerenciador_db.conectar() as conexao:
+        with conexao.cursor(dictionary=True) as cursor:
+            cursor.execute(
+                "SELECT status FROM Ocorrencia "
+                "WHERE idOcorrencia = %s AND tipoOcorrencia_idtipoOcorrencia = %s",
+                (id_ocorrencia, id_tipo),
+            )
+            linha = cursor.fetchone()
+    return (linha or {}).get("status") or None  # type: ignore[union-attr]
+
+
 @app.route("/api/occurrences/<int:id_ocorrencia>", methods=["PUT"])
 def atualizar_ocorrencia(id_ocorrencia: int) -> tuple[Any, int]:
     """
-    Atualiza ocorrência/status via OcorrenciaRepositorio.
-    Quando o status muda, a trigger `trg_after_update_ocorrencia_notificacao`
-    dispara notificações automaticamente para o autor e seguidores.
+    Atualiza tipo e descrição da ocorrência via OcorrenciaRepositorio.
+    O status fica como está: ele só muda pelo PATCH /api/ocorrencias/<id>/status
+    (administrador), que valida a transição e notifica quem acompanha.
     """
     dados = request.get_json(silent=True) or {}
+    if "status" in dados:
+        return jsonify(
+            {
+                "erro": "O status nao e alterado por esta rota. Use PATCH "
+                f"/api/ocorrencias/{id_ocorrencia}/status."
+            }
+        ), 400
     try:
         id_tipo = int(dados.get("tipo_ocorrencia_id", 1))
         atual = ocorrencia_repo.buscar_por_id(id_ocorrencia, id_tipo)
@@ -348,7 +377,8 @@ def atualizar_ocorrencia(id_ocorrencia: int) -> tuple[Any, int]:
 
         novo_tipo = TextoCurto(dados["tipo"]) if "tipo" in dados else atual.tipo
         nova_desc = TextoLongo(dados["descricao"]) if "descricao" in dados else atual.descricao
-        novo_status = TextoCurto(dados.get("status", "aberta"))
+        status_atual = _status_da_ocorrencia(id_ocorrencia, id_tipo)
+        status_mantido = TextoCurto(status_atual) if status_atual else None
 
         ocorrencia_atualizada = Ocorrencia(
             tipo=novo_tipo,
@@ -360,12 +390,14 @@ def atualizar_ocorrencia(id_ocorrencia: int) -> tuple[Any, int]:
             id_ocorrencia=id_ocorrencia,
             id_tipo_ocorrencia=id_tipo,
             ocorrencia=ocorrencia_atualizada,
-            status=novo_status,
+            status=status_mantido,
         )
         if not sucesso:
             return jsonify({"erro": "Nenhuma alteracao aplicada."}), 400
 
-        return jsonify({"id": id_ocorrencia, "status": str(novo_status)}), 200
+        return jsonify(
+            {"id": id_ocorrencia, "status": str(status_mantido or "aberta")}
+        ), 200
 
     except (ValueError, TypeError) as erro:
         return jsonify({"erro": f"Dados invalidos: {erro}"}), 400
@@ -477,65 +509,10 @@ def gerenciar_tipos_ocorrencia() -> tuple[Any, int]:
 
 
 # ==============================================================================
-# 3. ACOMPANHAMENTO, NOTIFICAÇÕES E ESTATÍSTICAS/RELATÓRIOS
+# 3. ESTATÍSTICAS/RELATÓRIOS
+# Acompanhamento, notificações, status e alertas por região ficam no pacote
+# ``acompanhamento`` (registrado acima com ``register_acompanhamento``).
 # ==============================================================================
-
-
-@app.route("/api/follow", methods=["POST"])
-def ativar_acompanhamento() -> tuple[Any, int]:
-    """Inscreve o usuário para receber notificações de atualizações."""
-    dados = request.get_json(silent=True) or {}
-    try:
-        cpf_dom = CPF(str(dados["usuario_cpf"]))
-        usuario = usuario_repo.buscar_por_cpf(cpf_dom)
-        if usuario is None:
-            return jsonify({"erro": "Usuario nao encontrado."}), 404
-
-        ocorrencia_dummy = Ocorrencia(
-            tipo=TextoCurto("Acompanhamento"),
-            descricao=TextoLongo("Inscricao em notificacoes do sistema"),
-            data=Data(datetime.now().strftime("%d/%m/%Y")),
-            localizacao=TextoCurto("Sistema"),
-        )
-        acomp = Acompanhamento(
-            usuario=usuario,
-            ocorrencia=ocorrencia_dummy,
-            notificacao_ativa=TipoNotificacao("sim"),
-        )
-        with gerenciador_db.conectar() as conexao:
-            with conexao.cursor() as cursor:
-                cursor.execute(
-                    "INSERT INTO Acompanhamento (dataInicio, Usuario_CPF) VALUES (CURDATE(), %s)",
-                    (str(acomp.usuario.cpf),),
-                )
-                acomp_id = int(cursor.lastrowid or 0)
-            conexao.commit()
-        return jsonify({"id": acomp_id, "usuario_cpf": str(cpf_dom)}), 201
-    except (KeyError, ValueError, TypeError) as erro:
-        return jsonify({"erro": f"Dados invalidos: {erro}"}), 400
-    except Error as erro:
-        return jsonify({"erro": f"Erro de banco: {erro}"}), 500
-
-
-@app.route("/api/notifications/<cpf>", methods=["GET"])
-def listar_notificacoes_usuario(cpf: str) -> tuple[Any, int]:
-    """Retorna todas as notificações geradas pelas triggers para o CPF."""
-    try:
-        cpf_dom = CPF(cpf)
-        lista = [
-            {
-                "id": nid,
-                "mensagem": str(ent.mensagem),
-                "data_envio": str(ent.data_envio),
-                "lida": str(ent.tipo_notificacao),
-            }
-            for nid, ent in notificacao_repo.listar_por_usuario(cpf_dom)
-        ]
-        return jsonify(lista), 200
-    except ValueError as erro:
-        return jsonify({"erro": str(erro)}), 400
-    except Error as erro:
-        return jsonify({"erro": f"Erro de banco: {erro}"}), 500
 
 
 @app.route("/api/statistics", methods=["GET"])
